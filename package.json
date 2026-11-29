@@ -1,0 +1,21 @@
+{
+  "name": "underground-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend for The Underground (anonymous campus community)",
+  "main": "src/server.js",
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node scripts/seed.js",
+    "admin": "node scripts/admin.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.0.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0"
+  }
+}
