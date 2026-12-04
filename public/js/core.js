@@ -1,6 +1,6 @@
 "use strict";
 
-/* ------------------------------------------------------------------
+/* -----------------------------------------------------------------
    Core: the shared building blocks every page uses.
    Layout shell, post cards, comment modal, voting, saving, composer.
    Each page file (js/pages/*.js) calls UG.core.startFeedPage({...}).
