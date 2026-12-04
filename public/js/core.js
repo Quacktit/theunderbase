@@ -24,9 +24,8 @@
 
   // Topic chips on the home page: [category, symbol, label]. "" means all posts.
   const CHIPS = Object.freeze([
-    ["", "✳", "For you"], ["Confession", "☾", "Confessions"], ["Academics", "✎", "Academics"],
-    ["Clinical", "＋", "Clinical"], ["Campus Life", "◌", "Campus life"], ["Campus Concern", "⚑", "Concerns"],
-    ["Events", "✦", "Events"], ["General", "◇", "General"]
+    ["", "⬡", "All"], ["", "✳", "For you"], ["Confession", "☾", "Confessions"], ["Academics", "✎", "Academics"],
+    ["Campus Life", "◌", "Campus life"], ["Events", "✦", "Events"],
   ]);
   const SORTS = Object.freeze([["new", "Latest"], ["hot", "Hot"], ["top", "Top"]]);
 
