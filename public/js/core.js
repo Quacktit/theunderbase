@@ -22,6 +22,14 @@
   ]);
   const nav = key => NAV.find(n => n.key === key);
 
+  // Topic chips on the home page: [category, symbol, label]. "" means all posts.
+  const CHIPS = Object.freeze([
+    ["", "✳", "For you"], ["Confession", "☾", "Confessions"], ["Academics", "✎", "Academics"],
+    ["Clinical", "＋", "Clinical"], ["Campus Life", "◌", "Campus life"], ["Campus Concern", "⚑", "Concerns"],
+    ["Events", "✦", "Events"], ["General", "◇", "General"]
+  ]);
+  const SORTS = Object.freeze([["new", "Latest"], ["hot", "Hot"], ["top", "Top"]]);
+
   const PAGE_FOR_CATEGORY = { Confession: "Confessions", Events: "Events", "Campus Concern": "Raise a concern" };
 
   /* ---------------------------- Shell ---------------------------- */
@@ -54,7 +62,11 @@
           ${sideLink("events", active)}${sideLink("concerns", active)}
           <p class="section-label campus-label">YOU</p>
           ${sideLink("account", active)}
-          <a class="sidebar-footer" href="account.html"><div class="guest-avatar">G</div><div><strong>Anonymous Guest</strong><small>Browsing privately</small></div><span class="more-dots">···</span></a>
+          <div class="sidebar-footer">
+            <a class="user-link" href="account.html"><div class="guest-avatar" id="footAvatar">G</div><div><strong id="footName">Anonymous Guest</strong><small id="footSub">Browsing privately</small></div></a>
+            <button class="more-dots" id="moreBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More options">···</button>
+            <div class="user-menu hidden" id="userMenu" role="menu"></div>
+          </div>
         </aside>
         <main class="feed">
           <nav class="mobile-pages" aria-label="Pages">${NAV.map(n => pillLink(n, active)).join("")}</nav>
@@ -76,15 +88,17 @@
       <div id="toast" class="toast" role="status"></div>`;
   }
 
-  function feedMainHTML(o) {
-    const sort = o.sort ? `<select id="sortSelect" aria-label="Sort posts"><option value="new">Latest</option><option value="hot">Hot</option><option value="top">Top</option></select>` : "";
+  function feedMainHTML(o, initialCategory) {
+    const sort = o.sort ? `
+      <div class="dropdown" id="sortDropdown">
+        <button id="sortBtn" class="dropdown-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort posts"><span id="sortLabel">Latest</span><span class="caret" aria-hidden="true">▾</span></button>
+        <ul id="sortMenu" class="dropdown-menu hidden" role="listbox" aria-label="Sort posts">
+          ${SORTS.map(([value, label], i) => `<li role="option" tabindex="-1" data-sort="${value}" aria-selected="${i === 0}">${label}</li>`).join("")}
+        </ul>
+      </div>` : "";
     const chips = o.chips ? `
       <section class="community-strip" aria-label="Browse by topic">
-        <button class="community-chip active" type="button" data-filter=""><span class="chip-symbol">✳</span> For you</button>
-        <button class="community-chip" type="button" data-filter="Confession"><span class="chip-symbol">☾</span> Confessions</button>
-        <button class="community-chip" type="button" data-filter="Academics"><span class="chip-symbol">✎</span> Academics</button>
-        <button class="community-chip" type="button" data-filter="Clinical"><span class="chip-symbol">＋</span> Clinical</button>
-        <button class="community-chip" type="button" data-filter="Campus Life"><span class="chip-symbol">◌</span> Campus life</button>
+        ${CHIPS.map(([cat, symbol, label]) => `<button class="community-chip${cat === initialCategory ? " active" : ""}" type="button" data-filter="${escapeHTML(cat)}"><span class="chip-symbol">${symbol}</span> ${label}</button>`).join("")}
       </section>` : "";
     const c = o.compose;
     const composer = c ? `
@@ -98,7 +112,13 @@
         ${c.note ? `<p class="compose-note">${escapeHTML(c.note)}</p>` : ""}
         <input id="postTitle" maxlength="${CFG.maxTitle}" autocomplete="off" placeholder="${escapeHTML(c.titlePlaceholder || "Give your post a title...")}">
         <textarea id="postBody" maxlength="${CFG.maxBody}" placeholder="${escapeHTML(c.bodyPlaceholder || "Share what's on your mind...")}"></textarea>
-        <div class="composer-controls"><p class="auto-note">Your post's topic is assigned automatically.</p><button id="publishPost" class="primary-btn" type="button">Post anonymously <span>↗</span></button></div>
+        <div class="composer-controls">
+          <p class="auto-note">Your post's topic is assigned automatically.</p>
+          <div class="composer-buttons">
+            <button id="discardPost" class="secondary-btn" type="button">Discard</button>
+            <button id="publishPost" class="primary-btn" type="button">Post</button>
+          </div>
+        </div>
         ${api.mode === "demo" ? `<p class="demo-note">Demo mode: posts are stored only in this browser tab. They are not shared with other students.</p>` : ""}
       </div>` : "";
 
@@ -124,7 +144,7 @@
             <div class="mini-avatar">${escapeHTML(post.author.charAt(0).toUpperCase())}</div>
             <div><strong>${escapeHTML(post.author)}</strong><small>${escapeHTML(timeAgo(post.createdAt))} · Guest identity</small></div>
           </div>
-          <span>${rank ? `<span class="rank">#${rank}</span>` : ""}<span class="flair">${escapeHTML(post.category)}</span></span>
+          <span>${rank ? `<span class="rank">#${rank}</span>` : ""}<button class="flair" type="button" data-flair="${escapeHTML(post.category)}" title="Show ${escapeHTML(post.category)} posts">${escapeHTML(post.category)}</button></span>
         </div>
         <h3>${escapeHTML(post.title)}</h3>
         <p class="post-body">${escapeHTML(post.body)}</p>
@@ -152,10 +172,12 @@
 
   function startFeedPage(o) {
     if (UG.blocked) return null;
-    $("shell").innerHTML = shellHTML(o.key, feedMainHTML(o));
+    const catParam = new URLSearchParams(window.location.search).get("cat") || "";
+    const initialCategory = o.chips && CFG.categories.includes(catParam) ? catParam : "";
+    $("shell").innerHTML = shellHTML(o.key, feedMainHTML(o, initialCategory));
 
     const st = {
-      posts: [], cursor: null, category: "", q: "", sort: "new",
+      posts: [], cursor: null, category: initialCategory, q: "", sort: "new",
       loading: false, error: "", seq: 0, busy: new Set(),
       publishing: false, lastPostAt: 0,
       modal: { postId: null, comments: [], loading: false }
@@ -174,6 +196,12 @@
         : st.posts.map((p, i) => postCardHTML(p, o.rank ? i + 1 : 0)).join("");
       $("posts").setAttribute("aria-busy", String(st.loading));
       $("emptyState").classList.toggle("hidden", !empty);
+      if (empty) {
+        const h = $("emptyState").querySelector("h3"), p = $("emptyState").querySelector("p");
+        if (st.q) { h.textContent = "No results."; p.textContent = "Try different words."; }
+        else if (st.category && o.chips) { h.textContent = `No ${st.category} posts yet.`; p.textContent = "Be the first to post about it."; }
+        else { h.textContent = o.empty.title; p.textContent = o.empty.text; }
+      }
       $("errorState").classList.toggle("hidden", !st.error);
       $("errorText").textContent = st.error;
       $("loadMore").classList.toggle("hidden", !st.cursor || st.loading);
@@ -274,6 +302,126 @@
       }
     }
 
+    /* ---- categories ---- */
+    function applyCategory(cat) {
+      st.category = CFG.categories.includes(cat) ? cat : "";
+      document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("active", b.dataset.filter === st.category));
+      load(false);
+    }
+
+    /* ---- discard draft ---- */
+    let discardTimer = null;
+    function resetDiscardButton() {
+      clearTimeout(discardTimer);
+      discardTimer = null;
+      const b = $("discardPost");
+      if (b) { b.textContent = "Discard"; b.classList.remove("confirm"); }
+    }
+    function discardDraft() {
+      const hasText = $("postTitle").value.trim() || $("postBody").value.trim();
+      if (hasText && !discardTimer) {                         // first tap: ask to confirm
+        const b = $("discardPost");
+        b.textContent = "Discard?";
+        b.classList.add("confirm");
+        discardTimer = setTimeout(resetDiscardButton, 4000);
+        return;
+      }
+      resetDiscardButton();
+      $("postTitle").value = "";
+      $("postBody").value = "";
+      $("composerPanel").classList.add("hidden");
+      if (hasText) toast("Draft discarded.");
+    }
+
+    /* ---- sort dropdown (custom, matches the theme) ---- */
+    function sortOpen() { return !!$("sortMenu") && !$("sortMenu").classList.contains("hidden"); }
+    function closeSortMenu(focusButton) {
+      if (!$("sortMenu")) return;
+      $("sortMenu").classList.add("hidden");
+      $("sortBtn").setAttribute("aria-expanded", "false");
+      if (focusButton) $("sortBtn").focus();
+    }
+    function openSortMenu() {
+      $("sortMenu").classList.remove("hidden");
+      $("sortBtn").setAttribute("aria-expanded", "true");
+      const selected = $("sortMenu").querySelector('[aria-selected="true"]') || $("sortMenu").querySelector("li");
+      selected.focus();
+    }
+    function chooseSort(value) {
+      const item = SORTS.find(s => s[0] === value);
+      if (!item) return;
+      st.sort = value;
+      $("sortLabel").textContent = item[1];
+      $("sortMenu").querySelectorAll("li").forEach(li => li.setAttribute("aria-selected", String(li.dataset.sort === value)));
+      closeSortMenu(true);
+      load(false);
+    }
+
+    /* ---- account menu (the three dots in the left panel) ---- */
+    let resetTimer = null;
+    function userMenuOpen() { return !$("userMenu").classList.contains("hidden"); }
+    function openUserMenu() {
+      $("userMenu").classList.remove("hidden");
+      $("moreBtn").setAttribute("aria-expanded", "true");
+    }
+    function closeUserMenu(focusButton) {
+      $("userMenu").classList.add("hidden");
+      $("moreBtn").setAttribute("aria-expanded", "false");
+      clearTimeout(resetTimer);
+      resetTimer = null;
+      if (focusButton) $("moreBtn").focus();
+    }
+    function renderUserMenu(signedIn) {
+      $("userMenu").innerHTML = `
+        <a class="menu-item" role="menuitem" href="account.html"><span class="menu-icon">◐</span>Account &amp; data</a>
+        <a class="menu-item" role="menuitem" href="account.html#posts"><span class="menu-icon">▤</span>My posts</a>
+        <a class="menu-item" role="menuitem" href="saved.html"><span class="menu-icon">▱</span>Saved posts</a>
+        <div class="menu-sep" role="separator"></div>
+        <button class="menu-item" role="menuitem" type="button" data-menu="privacy"><span class="menu-icon">◉</span>How anonymity works</button>
+        ${signedIn
+          ? `<button class="menu-item" role="menuitem" type="button" data-menu="logout"><span class="menu-icon">↩</span>Log out</button>`
+          : `<a class="menu-item" role="menuitem" href="account.html"><span class="menu-icon">→</span>Sign in or create account</a>`}
+        ${api.mode === "demo" ? `<button class="menu-item danger" role="menuitem" type="button" data-menu="reset"><span class="menu-icon">↺</span>Reset demo data</button>` : ""}`;
+    }
+    async function loadIdentity() {
+      renderUserMenu(false);
+      try {
+        const me = await api.me();
+        const handle = me.user ? me.user.handle : "";
+        $("footName").textContent = handle || "Anonymous Guest";
+        $("footSub").textContent = me.user ? "Signed in" : "Browsing privately";
+        $("footAvatar").textContent = (handle || "G").charAt(0).toUpperCase();
+        renderUserMenu(!!me.user);
+      } catch (_) { /* keep the guest defaults */ }
+    }
+    function showInfo() {
+      lastFocus = document.activeElement;
+      $("modalContent").innerHTML = `
+        <span class="eyebrow">YOUR PRIVACY</span>
+        <h2 id="modalTitle">How anonymity works</h2>
+        <p class="post-body">Your posts and comments are shown under a generated alias, never your name.</p>
+        <p class="post-body" style="margin-top:12px">Don't put names, phone numbers or other personal details in a post. Anyone can read it.</p>
+        <p class="post-body" style="margin-top:12px">You can delete your posts, or your account, at any time from the Account page.</p>`;
+      $("postModal").classList.remove("hidden");
+      $("closeModal").focus();
+    }
+    async function menuAction(kind, button) {
+      if (kind === "privacy") { closeUserMenu(false); showInfo(); return; }
+      if (kind === "logout") {
+        try { await api.logout(); window.location.reload(); } catch (err) { fail(err); }
+        return;
+      }
+      if (kind === "reset") {                                   // demo only, needs a second tap
+        if (!resetTimer) {
+          const original = button.innerHTML;
+          button.innerHTML = `<span class="menu-icon">↺</span>Tap again to confirm`;
+          resetTimer = setTimeout(() => { button.innerHTML = original; resetTimer = null; }, 4000);
+          return;
+        }
+        try { await api.deleteAccount(); window.location.reload(); } catch (err) { fail(err); }
+      }
+    }
+
     /* ---- modal ---- */
     function renderModal() {
       const post = find(st.modal.postId);
@@ -338,9 +486,14 @@
     }
 
     /* ---- events ---- */
+    const on = (id, evt, fn) => { const el = $(id); if (el) el.addEventListener(evt, fn); };
     document.addEventListener("click", event => {
       const t = event.target;
       if (!(t instanceof Element)) return;
+
+      // a click anywhere else closes open menus
+      if (sortOpen() && !t.closest("#sortDropdown")) closeSortMenu(false);
+      if (userMenuOpen() && !t.closest("#userMenu") && !t.closest("#moreBtn")) closeUserMenu(false);
 
       const cv = t.closest("[data-cvote]");
       if (cv) { voteComment(cv.dataset.comment, Number.parseInt(cv.dataset.cvote, 10)); return; }
@@ -351,25 +504,51 @@
       const op = t.closest("[data-open]");
       if (op) { openPost(op.dataset.open); return; }
       const f = t.closest("[data-filter]");
-      if (f) {
-        st.category = CFG.categories.includes(f.dataset.filter) ? f.dataset.filter : "";
-        document.querySelectorAll("[data-filter]").forEach(b => b.classList.toggle("active", b === f));
-        load(false);
+      if (f) { applyCategory(f.dataset.filter); return; }
+      const flair = t.closest("[data-flair]");
+      if (flair) {
+        const cat = flair.dataset.flair;
+        if (!CFG.categories.includes(cat)) return;
+        if (o.chips) { applyCategory(cat); window.scrollTo({ top: 0, behavior: "smooth" }); }
+        else window.location.href = `index.html?cat=${encodeURIComponent(cat)}`;
         return;
       }
-      if (t.closest('[data-action="retry"]')) load(false);
+      const sortItem = t.closest("[data-sort]");
+      if (sortItem) { chooseSort(sortItem.dataset.sort); return; }
+      if (t.closest("#sortBtn")) { sortOpen() ? closeSortMenu(false) : openSortMenu(); return; }
+      if (t.closest("#moreBtn")) { userMenuOpen() ? closeUserMenu(false) : openUserMenu(); return; }
+      const menu = t.closest("[data-menu]");
+      if (menu) { menuAction(menu.dataset.menu, menu); return; }
+      if (t.closest('[data-action="retry"]')) { load(false); return; }
     });
 
-    const on = (id, evt, fn) => { const el = $(id); if (el) el.addEventListener(evt, fn); };
+    // keyboard support for the sort dropdown
+    on("sortBtn", "keydown", e => {
+      if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); sortOpen() ? closeSortMenu(false) : openSortMenu(); }
+    });
+    on("sortMenu", "keydown", e => {
+      const items = [...$("sortMenu").querySelectorAll("li")];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (i >= 0) chooseSort(items[i].dataset.sort); }
+      else if (e.key === "Tab") closeSortMenu(false);
+    });
+
     on("openComposer", "click", toggleComposer);
     on("quickCreate", "click", toggleComposer);
     on("mobileCreate", "click", toggleComposer);
     on("publishPost", "click", publish);
     on("loadMore", "click", () => { if (st.cursor && !st.loading) load(true); });
-    on("sortSelect", "change", e => { st.sort = ["new", "hot", "top"].includes(e.target.value) ? e.target.value : "new"; load(false); });
+    on("discardPost", "click", discardDraft);
     on("closeModal", "click", closeModal);
     on("postModal", "click", e => { if (e.target === $("postModal")) closeModal(); });
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && st.modal.postId !== null) closeModal(); });
+    document.addEventListener("keydown", e => {
+      if (e.key !== "Escape") return;
+      if (sortOpen()) { closeSortMenu(true); return; }
+      if (userMenuOpen()) { closeUserMenu(true); return; }
+      if (!$("postModal").classList.contains("hidden")) closeModal();
+    });
 
     on("searchInput", "input", e => {
       if (o.searchRedirect) return;
@@ -389,13 +568,14 @@
     }
     load(false);
     loadTopics();
+    loadIdentity();
     if (window.location.hash === "#compose" && $("composerPanel")) toggleComposer();
 
     return {
       reload: () => load(false),
       reloadTopics: loadTopics,
       isLoading: () => st.loading,
-      isModalOpen: () => st.modal.postId !== null
+      isModalOpen: () => !$("postModal").classList.contains("hidden")
     };
   }
 
